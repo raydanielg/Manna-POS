@@ -912,7 +912,7 @@
     $isMicrofinance  = request()->routeIs('dashboard.microfinance.*');
     $isFinance       = $isExpenses || $isBanking || $isMicrofinance;
     $isSmsCampaigns  = request()->routeIs('dashboard.sms-campaigns.*');
-    $isCrm           = request()->routeIs('dashboard.crm.*') || $isContacts || $isSmsCampaigns;
+    $isCrm           = request()->routeIs('dashboard.crm.*') || $isContacts || $isSmsCampaigns || request()->routeIs('dashboard.customer-payments') || request()->routeIs('dashboard.loyalty-points');
     $isFileCabinet   = request()->routeIs('dashboard.file-cabinet.*');
     $isPayroll       = request()->routeIs('dashboard.payroll.*');
     $isManufacturing = request()->routeIs('dashboard.manufacturing.*');
@@ -972,13 +972,13 @@
                 @can('contacts.create')<a href="{{ route('dashboard.contacts.import-contacts') }}" class="child-item {{ request()->routeIs('dashboard.contacts.import-contacts') ? 'active' : '' }}">{{ __('app.import_contacts') }}</a>@endcan
                 <div class="dd-group-label">{{ __('app.nav_sales') }} & {{ __('app.loyalty_points') }}</div>
                 @can('sales.view')<a href="{{ route('dashboard.sell.all-sales') }}?payment_status=credit" class="child-item">{{ __('app.credit_sales') }}</a>@endcan
-                <a href="#" class="child-item child-soon">{{ __('app.customer_payments') }} <span class="soon-badge">{{ __('app.soon') }}</span></a>
-                <a href="#" class="child-item child-soon">{{ __('app.loyalty_points') }} <span class="soon-badge">{{ __('app.soon') }}</span></a>
+                @can('contacts.view')<a href="{{ route('dashboard.customer-payments') }}" class="child-item {{ request()->routeIs('dashboard.customer-payments') ? 'active' : '' }}">{{ __('app.customer_payments') }}</a>@endcan
+                @can('contacts.view')<a href="{{ route('dashboard.loyalty-points') }}" class="child-item {{ request()->routeIs('dashboard.loyalty-points') ? 'active' : '' }}">{{ __('app.loyalty_points') }}</a>@endcan
                 <div class="dd-group-label">Communication</div>
                 @can('crm.view')<a href="{{ route('dashboard.crm.activities') }}" class="child-item {{ request()->routeIs('dashboard.crm.activities') ? 'active' : '' }}">{{ __('app.activities') }}</a>@endcan
                 @can('crm.view')<a href="{{ route('dashboard.crm.dashboard') }}" class="child-item {{ request()->routeIs('dashboard.crm.dashboard') ? 'active' : '' }}">{{ __('app.crm_dashboard') }}</a>@endcan
                 @can('sms.view')<a href="{{ route('dashboard.sms-campaigns') }}" class="child-item {{ $isSmsCampaigns ? 'active' : '' }}">{{ __('app.sms_campaigns') }}</a>@endcan
-                <a href="#" class="child-item child-soon">{{ __('app.customer_reports') }} <span class="soon-badge">{{ __('app.soon') }}</span></a>
+                @can('reports.view')<a href="{{ route('dashboard.reports.customer-report') }}" class="child-item {{ request()->routeIs('dashboard.reports.customer-report') ? 'active' : '' }}">{{ __('app.customer_reports') }}</a>@endcan
             </div>
         </div>
 
@@ -1082,9 +1082,9 @@
             <div class="dropdown-children">
                 <div class="dd-group-label">{{ __('app.stock_levels') }}</div>
                 @can('products.view')<a href="{{ route('dashboard.reports.inventory-report') }}" class="child-item {{ request()->routeIs('dashboard.reports.inventory-report') ? 'active' : '' }}">{{ __('app.stock_levels') }}</a>@endcan
-                <a href="#" class="child-item child-soon">{{ __('app.count_by_category') }} <span class="soon-badge">{{ __('app.soon') }}</span></a>
-                <a href="#" class="child-item child-soon">{{ __('app.count_by_location') }} <span class="soon-badge">{{ __('app.soon') }}</span></a>
-                <a href="#" class="child-item child-soon">{{ __('app.record_physical_qty') }} <span class="soon-badge">{{ __('app.soon') }}</span></a>
+                @can('products.view')<a href="{{ route('dashboard.stock-count') }}" class="child-item {{ request()->routeIs('dashboard.stock-count') ? 'active' : '' }}">{{ __('app.count_by_category') }}</a>@endcan
+                @can('products.view')<a href="{{ route('dashboard.stock-count') }}" class="child-item {{ request()->routeIs('dashboard.stock-count') ? 'active' : '' }}">{{ __('app.count_by_location') }}</a>@endcan
+                @can('products.view')<a href="{{ route('dashboard.stock-count') }}" class="child-item {{ request()->routeIs('dashboard.stock-count') ? 'active' : '' }}">{{ __('app.record_physical_qty') }}</a>@endcan
                 <div class="dd-group-label">Adjustment</div>
                 @can('stock_adjustments.view')<a href="{{ route('dashboard.stock-adjustment.list-stock-adjustment') }}" class="child-item {{ request()->routeIs('dashboard.stock-adjustment.list-stock-adjustment') ? 'active' : '' }}">{{ __('app.list_adjustments') }}</a>@endcan
                 @can('stock_adjustments.view')<a href="{{ route('dashboard.stock-adjustment.add-stock-adjustment') }}" class="child-item {{ request()->routeIs('dashboard.stock-adjustment.add-stock-adjustment') ? 'active' : '' }}">{{ __('app.add_adjustment') }}</a>@endcan
@@ -1165,8 +1165,8 @@
                 @endif
                 <div class="dd-group-label">HR & Operations</div>
                 @can('payroll.view')<a href="{{ route('dashboard.payroll') }}" class="child-item {{ $isPayroll ? 'active' : '' }}">{{ __('app.payroll') }}</a>@endcan
-                <a href="#" class="child-item child-soon">{{ __('app.kpi') }} <span class="soon-badge">{{ __('app.soon') }}</span></a>
-                <a href="#" class="child-item child-soon">{{ __('app.job_descriptions') }} <span class="soon-badge">{{ __('app.soon') }}</span></a>
+                @if(Auth::user()->isOwner())<a href="{{ route('dashboard.kpi') }}" class="child-item {{ request()->routeIs('dashboard.kpi') ? 'active' : '' }}">{{ __('app.kpi') }}</a>@endif
+                @if(Auth::user()->isOwner())<a href="{{ route('dashboard.job-descriptions') }}" class="child-item {{ request()->routeIs('dashboard.job-descriptions') ? 'active' : '' }}">{{ __('app.job_descriptions') }}</a>@endif
                 @can('manufacturing.view')
                 <div class="dd-group-label">Production</div>
                 <a href="{{ route('dashboard.manufacturing') }}" class="child-item {{ request()->routeIs('dashboard.manufacturing') ? 'active' : '' }}">{{ __('app.manufacturing') }}</a>
@@ -1202,6 +1202,10 @@
                 <div class="dd-group-label">{{ __('app.suppliers') }}</div>
                 <a href="{{ route('dashboard.reports.suppliers-report') }}" class="child-item {{ request()->routeIs('dashboard.reports.suppliers-report') ? 'active' : '' }}">{{ __('app.suppliers_report') }}</a>
                 <a href="{{ route('dashboard.reports.supplier-price-comparison') }}" class="child-item {{ request()->routeIs('dashboard.reports.supplier-price-comparison') ? 'active' : '' }}">{{ __('app.price_comparison') }}</a>
+                <div class="dd-group-label">CRM</div>
+                <a href="{{ route('dashboard.reports.customer-report') }}" class="child-item {{ request()->routeIs('dashboard.reports.customer-report') ? 'active' : '' }}">{{ __('app.customer_report') }}</a>
+                <div class="dd-group-label">HR</div>
+                <a href="{{ route('dashboard.reports.staff-performance-report') }}" class="child-item {{ request()->routeIs('dashboard.reports.staff-performance-report') ? 'active' : '' }}">{{ __('app.staff_performance_report') }}</a>
             </div>
         </div>
         @endcan

@@ -87,6 +87,24 @@
         </div>
       </div>
       <div class="section-body">
+        {{-- Business Logo --}}
+        <div class="form-group" style="margin-bottom:1.25rem;">
+          <label class="form-label">Business Logo</label>
+          <div style="display:flex;align-items:center;gap:1rem;">
+            <div id="logoPreview" style="width:80px;height:80px;border-radius:12px;border:2px dashed #cbd5e1;background:#f8fafc;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;">
+              <svg width="28" height="28" fill="none" stroke="#94a3b8" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            </div>
+            <div style="flex:1;">
+              <input type="file" id="logoInput" accept="image/png,image/jpeg,image/jpg,image/gif,image/webp" style="display:none;" onchange="uploadLogo(this)">
+              <button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('logoInput').click()" id="logoUploadBtn" style="gap:0.4rem;">
+                <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                Upload Logo
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="removeLogo()" id="logoRemoveBtn" style="margin-left:0.5rem;display:none;">Remove</button>
+              <div class="field-hint">This logo appears on printed receipts and invoices. Recommended: 300x300px, PNG/JPG.</div>
+            </div>
+          </div>
+        </div>
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">Business Name <span class="required-mark">*</span></label>
@@ -367,6 +385,49 @@ function toggleTaxRate(){
   }
 }
 
+/* ── Logo Upload ─────────────────────────────────────── */
+async function uploadLogo(input) {
+  if (!input.files || !input.files[0]) return;
+  const file = input.files[0];
+  if (file.size > 2 * 1024 * 1024) {
+    Toast.fire({ icon: 'error', title: 'File too large (max 2MB)' });
+    return;
+  }
+  const btn = document.getElementById('logoUploadBtn');
+  btn.disabled = true;
+  const original = btn.innerHTML;
+  btn.innerHTML = 'Uploading…';
+  try {
+    const formData = new FormData();
+    formData.append('logo', file);
+    const res = await apiFetch('/dashboard/settings/logo', { method: 'POST', body: formData });
+    const preview = document.getElementById('logoPreview');
+    preview.innerHTML = `<img src="${res.logo_url}" style="width:100%;height:100%;object-fit:contain;" alt="Logo">`;
+    preview.style.border = '1px solid #e2e8f0';
+    document.getElementById('logoRemoveBtn').style.display = 'inline-flex';
+    Toast.fire({ icon: 'success', title: 'Logo uploaded successfully!' });
+  } catch (e) {
+    Toast.fire({ icon: 'error', title: e.message || 'Failed to upload logo' });
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = original;
+    input.value = '';
+  }
+}
+
+async function removeLogo() {
+  try {
+    await apiFetch('/api/dashboard/settings', { method: 'PUT', body: JSON.stringify({}) });
+    const preview = document.getElementById('logoPreview');
+    preview.innerHTML = '<svg width="28" height="28" fill="none" stroke="#94a3b8" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>';
+    preview.style.border = '2px dashed #cbd5e1';
+    document.getElementById('logoRemoveBtn').style.display = 'none';
+    Toast.fire({ icon: 'success', title: 'Logo removed' });
+  } catch (e) {
+    Toast.fire({ icon: 'error', title: 'Failed to remove logo' });
+  }
+}
+
 /* ── Load Settings ────────────────────────────────────── */
 async function loadSettings(){
   try{
@@ -376,6 +437,14 @@ async function loadSettings(){
       const el = form.querySelector(`[name="${k}"]`);
       if (el && v != null) el.value = v;
     });
+
+    // Load business logo
+    if (d.business_logo_url) {
+      const preview = document.getElementById('logoPreview');
+      preview.innerHTML = `<img src="${d.business_logo_url}" style="width:100%;height:100%;object-fit:contain;" alt="Logo">`;
+      preview.style.border = '1px solid #e2e8f0';
+      document.getElementById('logoRemoveBtn').style.display = 'inline-flex';
+    }
 
     // Tax toggle
     const taxPct = parseFloat(d.tax_percentage) || 0;

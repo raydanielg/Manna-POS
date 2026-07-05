@@ -27,9 +27,14 @@ class CrmActivityController extends Controller
 
     public function store(Request $req)
     {
+        $validTypes = \App\Models\CrmActivityType::forCurrentUser($this->currentBusinessId())
+            ->where('status','active')->pluck('key')->toArray();
+        if (empty($validTypes)) {
+            $validTypes = ['call','email','meeting','note','task','sms','visit'];
+        }
         $data = $req->validate([
             'customer_id' => 'required|exists:customers,id',
-            'type' => 'required|in:call,email,meeting,note,task,sms,visit',
+            'type' => 'required|in:' . implode(',', $validTypes),
             'status' => 'required|in:pending,completed,cancelled',
             'subject' => 'nullable|string|max:255',
             'description' => 'nullable|string',

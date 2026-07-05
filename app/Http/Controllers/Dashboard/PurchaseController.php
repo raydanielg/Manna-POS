@@ -34,5 +34,15 @@ class PurchaseController extends Controller {
         return response()->json(["success"=>true,"purchase"=>$purchase->load(["supplier","items"])], 201);
     }
     public function show(Purchase $purchase) { $this->ensureOwns($purchase); return response()->json($purchase->load(["supplier","items.product"])); }
+    public function update(Request $req, Purchase $purchase) {
+        $this->ensureOwns($purchase);
+        $data = $req->validate(["supplier_id"=>"nullable|exists:suppliers,id","purchase_date"=>"required|date","subtotal"=>"required|numeric|min:0","discount"=>"nullable|numeric|min:0","tax"=>"nullable|numeric|min:0","shipping"=>"nullable|numeric|min:0","total"=>"required|numeric|min:0","payment_status"=>"in:paid,partial,unpaid","status"=>"in:received,pending,cancelled,return","notes"=>"nullable|string","items"=>"required|array|min:1","items.*.product_id"=>"nullable|exists:products,id","items.*.product_name"=>"required|string","items.*.quantity"=>"required|numeric|min:0.0001","items.*.unit_cost"=>"required|numeric|min:0","items.*.total"=>"required|numeric|min:0"]);
+        $items = $data["items"];
+        unset($data["items"]);
+        $purchase->update($data);
+        $purchase->items()->delete();
+        foreach ($items as $item) $purchase->items()->create($item);
+        return response()->json(["success"=>true,"purchase"=>$purchase->load(["supplier","items"])]);
+    }
     public function destroy(Purchase $purchase) { $this->ensureOwns($purchase); $purchase->delete(); return response()->json(["success"=>true]); }
 }

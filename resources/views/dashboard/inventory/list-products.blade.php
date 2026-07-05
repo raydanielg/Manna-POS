@@ -12,7 +12,7 @@
       </div>
       <select id="catFilter" class="form-control" style="width:160px;" onchange="loadList()">
         <option value="">All Categories</option>
-        @foreach($categories as $c) <option value="{{ $c->id }}">{{ $c->name }}</option> @endforeach
+        @foreach($categories->whereNull('parent_id') as $c) <option value="{{ $c->id }}">{{ $c->name }}</option> @endforeach
       </select>
       <select id="brandFilter" class="form-control" style="width:140px;" onchange="loadList()">
         <option value="">All Brands</option>
@@ -26,8 +26,8 @@
   </div>
   <div style="overflow-x:auto;">
     <table class="tbl">
-      <thead><tr><th>#</th><th>Name</th><th>SKU</th><th>Category</th><th>Brand</th><th>Buy Price</th><th>Sell Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr></thead>
-      <tbody id="tableBody"><tr><td colspan="10" class="tbl-empty">Loading...</td></tr></tbody>
+      <thead><tr><th>#</th><th>Name</th><th>SKU</th><th>Brand</th><th>Category</th><th>Sub-Category</th><th>Buy Price</th><th>Sell Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody id="tableBody"><tr><td colspan="11" class="tbl-empty">Loading...</td></tr></tbody>
     </table>
   </div>
 </div>
@@ -60,14 +60,6 @@
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Category</label>
-            <select name="category_id" class="form-control">
-              <option value="">-- Select Category --</option>
-              @foreach($categories as $c) <option value="{{ $c->id }}">{{ $c->name }}</option> @endforeach
-            </select>
-            <div class="invalid-feedback"></div>
-          </div>
-          <div class="form-group">
             <label class="form-label">Brand</label>
             <select name="brand_id" class="form-control">
               <option value="">-- Select Brand --</option>
@@ -75,8 +67,23 @@
             </select>
             <div class="invalid-feedback"></div>
           </div>
+          <div class="form-group">
+            <label class="form-label">Category</label>
+            <select name="category_id" class="form-control" id="productCategorySelect" onchange="loadSubCategories(this.value)">
+              <option value="">-- Select Category --</option>
+              @foreach($categories->whereNull('parent_id') as $c) <option value="{{ $c->id }}">{{ $c->name }}</option> @endforeach
+            </select>
+            <div class="invalid-feedback"></div>
+          </div>
         </div>
         <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Sub-Category</label>
+            <select name="subcategory_id" class="form-control" id="productSubcategorySelect" disabled>
+              <option value="">-- Select Sub-Category --</option>
+            </select>
+            <div class="invalid-feedback"></div>
+          </div>
           <div class="form-group">
             <label class="form-label">Unit</label>
             <select name="unit_id" class="form-control">
@@ -85,6 +92,8 @@
             </select>
             <div class="invalid-feedback"></div>
           </div>
+        </div>
+        <div class="form-row">
           <div class="form-group">
             <label class="form-label">Tax Rate</label>
             <select name="tax_rate_id" class="form-control">
@@ -93,6 +102,7 @@
             </select>
             <div class="invalid-feedback"></div>
           </div>
+          <div class="form-group"></div>
         </div>
         <div class="form-row">
           <div class="form-group">
@@ -143,23 +153,44 @@
 @section('scripts')
 <script>
 const API = '/api/dashboard/products';
+const ALL_CATEGORIES = @json($categories);
 let editId = null;
+
+function loadSubCategories(categoryId, selectedSubId) {
+  const subSelect = document.getElementById('productSubcategorySelect');
+  subSelect.innerHTML = '<option value="">-- Select Sub-Category --</option>';
+  if (!categoryId) { subSelect.disabled = true; return; }
+  const subs = ALL_CATEGORIES.filter(c => c.parent_id == categoryId);
+  if (!subs.length) {
+    subSelect.innerHTML = '<option value="">No sub-categories</option>';
+    subSelect.disabled = true;
+    return;
+  }
+  subs.forEach(s => {
+    const opt = document.createElement('option');
+    opt.value = s.id; opt.textContent = s.name;
+    if (selectedSubId && s.id == selectedSubId) opt.selected = true;
+    subSelect.appendChild(opt);
+  });
+  subSelect.disabled = false;
+}
 async function loadList() {
   const search = document.getElementById('searchInput').value;
   const cat = document.getElementById('catFilter').value;
   const brand = document.getElementById('brandFilter').value;
   const tbody = document.getElementById('tableBody');
-  tbody.innerHTML = '<tr><td colspan="10" class="tbl-empty">Loading...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="11" class="tbl-empty">Loading...</td></tr>';
   try {
     const params = new URLSearchParams({search,category_id:cat,brand_id:brand}).toString();
     const items = await apiFetch(`${API}?${params}`);
-    if (!items.length) { tbody.innerHTML = '<tr><td colspan="10" class="tbl-empty">No products found.</td></tr>'; return; }
+    if (!items.length) { tbody.innerHTML = '<tr><td colspan="11" class="tbl-empty">No products found.</td></tr>'; return; }
     tbody.innerHTML = items.map((p,i) => `<tr>
       <td class="text-slate-400">${i+1}</td>
       <td class="font-semibold">${p.name}</td>
       <td class="text-slate-400 text-xs">${p.sku||'—'}</td>
-      <td>${p.category?.name||'—'}</td>
       <td>${p.brand?.name||'—'}</td>
+      <td>${p.category?.name||'—'}</td>
+      <td>${p.subcategory?.name||'—'}</td>
       <td>TSh ${Number(p.purchase_price||0).toLocaleString()}</td>
       <td class="font-semibold text-green-700">TSh ${Number(p.selling_price||0).toLocaleString()}</td>
       <td><span class="badge ${Number(p.stock_quantity)<=Number(p.reorder_level)?'badge-danger':'badge-success'}">${Number(p.stock_quantity||0).toLocaleString()}</span></td>
@@ -169,16 +200,18 @@ async function loadList() {
         <button class="btn btn-sm btn-delete btn-icon" onclick="deleteProduct(${p.id},'${p.name.replace(/'/g,"\\'")}'" title="Delete"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>
       </div></td>
     </tr>`).join('');
-  } catch(e) { tbody.innerHTML = '<tr><td colspan="10" class="tbl-empty">Error loading data.</td></tr>'; }
+  } catch(e) { tbody.innerHTML = '<tr><td colspan="11" class="tbl-empty">Error loading data.</td></tr>'; }
 }
-function openAddModal() { editId=null; document.getElementById('modal-title').textContent='Add Product'; document.getElementById('productForm').reset(); clearFormErrors('productForm'); openModal('modal'); }
+function openAddModal() { editId=null; document.getElementById('modal-title').textContent='Add Product'; document.getElementById('productForm').reset(); clearFormErrors('productForm'); loadSubCategories(''); openModal('modal'); }
 async function editProduct(id) {
   try {
     const p = await apiFetch(`${API}/${id}`);
     editId=id; document.getElementById('modal-title').textContent='Edit Product';
     const form = document.getElementById('productForm');
     Object.entries(p).forEach(([k,v]) => { const el=form.querySelector(`[name="${k}"]`); if(el) el.value=v??''; });
-    clearFormErrors('productForm'); openModal('modal');
+    clearFormErrors('productForm');
+    loadSubCategories(p.category_id, p.subcategory_id);
+    openModal('modal');
   } catch(e) { showToast('Failed to load product','error'); }
 }
 async function saveProduct() {

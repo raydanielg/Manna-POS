@@ -21,9 +21,14 @@ class CrmActivityApiController extends Controller {
     }
 
     public function store(Request $req) {
+        $validTypes = \App\Models\CrmActivityType::forCurrentUser($this->userId())
+            ->where('status','active')->pluck('key')->toArray();
+        if (empty($validTypes)) {
+            $validTypes = ['call','email','meeting','note','task','sms','visit'];
+        }
         $data = $req->validate([
             'customer_id' => 'required|exists:customers,id',
-            'type' => 'in:call,email,meeting,note,task,sms,visit',
+            'type' => 'required|in:' . implode(',', $validTypes),
             'subject' => 'nullable|string|max:191',
             'description' => 'nullable|string',
             'follow_up_date' => 'nullable|date',
@@ -45,8 +50,13 @@ class CrmActivityApiController extends Controller {
 
     public function update(Request $req, $id) {
         $activity = CrmActivity::whereHas('customer', fn($cq) => $cq->where('created_by', $this->userId()))->findOrFail($id);
+        $validTypes = \App\Models\CrmActivityType::forCurrentUser($this->userId())
+            ->where('status','active')->pluck('key')->toArray();
+        if (empty($validTypes)) {
+            $validTypes = ['call','email','meeting','note','task','sms','visit'];
+        }
         $data = $req->validate([
-            'type' => 'sometimes|in:call,email,meeting,note,task,sms,visit',
+            'type' => 'sometimes|in:' . implode(',', $validTypes),
             'subject' => 'nullable|string|max:191',
             'description' => 'nullable|string',
             'follow_up_date' => 'nullable|date',

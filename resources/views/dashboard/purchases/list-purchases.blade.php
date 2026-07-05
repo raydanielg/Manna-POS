@@ -188,11 +188,18 @@ async function saveItem(){
   clearFormErrors('itemForm');
   const form=document.getElementById('itemForm');
   const data=Object.fromEntries(new FormData(form));
-  data.items=Array.from(document.querySelectorAll('#itemsBody tr')).map(tr=>({
-    product_id:tr.querySelector('.item-product')?.value,
-    quantity:tr.querySelector('.item-qty')?.value,
-    unit_cost:tr.querySelector('.item-cost')?.value
-  })).filter(i=>i.product_id);
+  data.items=Array.from(document.querySelectorAll('#itemsBody tr')).map(tr=>{
+    const sel=tr.querySelector('.item-product');
+    const qty=parseFloat(tr.querySelector('.item-qty')?.value||0);
+    const cost=parseFloat(tr.querySelector('.item-cost')?.value||0);
+    return {
+      product_id:sel?.value||null,
+      product_name:sel?.selectedOptions[0]?.textContent||'',
+      quantity:qty,
+      unit_cost:cost,
+      total:(qty*cost).toFixed(2)
+    };
+  }).filter(i=>i.product_id);
   const btn=document.getElementById('saveBtn');btn.disabled=true;btn.textContent='Saving...';
   try{if(editId)await apiFetch(`${API}/${editId}`,{method:'PUT',body:JSON.stringify(data)});
   else await apiFetch(API,{method:'POST',body:JSON.stringify(data)});

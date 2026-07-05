@@ -199,6 +199,7 @@ Route::prefix('dashboard')->middleware(['auth', 'verify.otp', 'blocked', 'user.d
     Route::get('/profile', [App\Http\Controllers\Dashboard\UserManagementController::class, 'profile'])->name('dashboard.profile');
     Route::put('/profile', [App\Http\Controllers\Dashboard\UserManagementController::class, 'updateProfile'])->name('dashboard.profile.update');
     Route::post('/profile/avatar', [App\Http\Controllers\Dashboard\UserManagementController::class, 'uploadAvatar'])->name('dashboard.profile.avatar');
+    Route::post('/settings/logo', [App\Http\Controllers\Dashboard\UserManagementController::class, 'uploadLogo'])->name('dashboard.settings.logo');
 
     // Contacts Routes
     Route::get('/contacts/suppliers', function () { return view('dashboard.contacts.suppliers'); })->name('dashboard.contacts.suppliers');
@@ -276,6 +277,8 @@ Route::prefix('dashboard')->middleware(['auth', 'verify.otp', 'blocked', 'user.d
     Route::get('/reports/supplier-price-comparison', [App\Http\Controllers\Dashboard\ReportController::class, 'supplierPriceComparison'])->name('dashboard.reports.supplier-price-comparison');
     Route::get('/reports/expiry-report', [App\Http\Controllers\Dashboard\ReportController::class, 'expiryReport'])->name('dashboard.reports.expiry-report');
     Route::get('/reports/product-trends-report', [App\Http\Controllers\Dashboard\ReportController::class, 'productTrendsReport'])->name('dashboard.reports.product-trends-report');
+    Route::get('/reports/customer-report', [App\Http\Controllers\Dashboard\ReportController::class, 'customerReport'])->name('dashboard.reports.customer-report');
+    Route::get('/reports/staff-performance-report', [App\Http\Controllers\Dashboard\ReportController::class, 'staffPerformanceReport'])->name('dashboard.reports.staff-performance-report');
 
     // PDF Download Routes
     Route::get('/reports/sales-report/pdf', [App\Http\Controllers\Dashboard\ReportController::class, 'salesReportPdf'])->name('dashboard.reports.sales-report.pdf');
@@ -287,6 +290,23 @@ Route::prefix('dashboard')->middleware(['auth', 'verify.otp', 'blocked', 'user.d
     Route::get('/reports/supplier-price-comparison/pdf', [App\Http\Controllers\Dashboard\ReportController::class, 'supplierPriceComparisonPdf'])->name('dashboard.reports.supplier-price-comparison.pdf');
     Route::get('/reports/expiry-report/pdf', [App\Http\Controllers\Dashboard\ReportController::class, 'expiryReportPdf'])->name('dashboard.reports.expiry-report.pdf');
     Route::get('/reports/product-trends-report/pdf', [App\Http\Controllers\Dashboard\ReportController::class, 'productTrendsReportPdf'])->name('dashboard.reports.product-trends-report.pdf');
+    Route::get('/reports/customer-report/pdf', [App\Http\Controllers\Dashboard\ReportController::class, 'customerReportPdf'])->name('dashboard.reports.customer-report.pdf');
+    Route::get('/reports/staff-performance-report/pdf', [App\Http\Controllers\Dashboard\ReportController::class, 'staffPerformanceReportPdf'])->name('dashboard.reports.staff-performance-report.pdf');
+
+    // Customer Payments Routes
+    Route::get('/customer-payments', fn() => view('dashboard.customer-payments.index'))->name('dashboard.customer-payments');
+
+    // Loyalty Points Routes
+    Route::get('/loyalty-points', fn() => view('dashboard.loyalty-points.index'))->name('dashboard.loyalty-points');
+
+    // Stock Count Routes
+    Route::get('/stock-count', fn() => view('dashboard.stock-count.index'))->name('dashboard.stock-count');
+
+    // KPI Routes
+    Route::get('/kpi', fn() => view('dashboard.kpi.index'))->name('dashboard.kpi');
+
+    // Job Descriptions Routes
+    Route::get('/job-descriptions', fn() => view('dashboard.job-descriptions.index'))->name('dashboard.job-descriptions');
 
     // CRM Routes
     Route::get('/crm/activities', [App\Http\Controllers\Dashboard\CrmController::class, 'activities'])->name('dashboard.crm.activities');
@@ -527,10 +547,41 @@ use App\Http\Controllers\Dashboard\ProductVariationController;
 use App\Http\Controllers\Dashboard\BusinessLocationController;
 use App\Http\Controllers\Dashboard\DashboardController;
 use App\Http\Controllers\Dashboard\CrmActivityController;
+use App\Http\Controllers\Dashboard\CrmActivityTypeController;
+use App\Http\Controllers\Dashboard\CustomerPaymentController;
+use App\Http\Controllers\Dashboard\LoyaltyPointController;
+use App\Http\Controllers\Dashboard\StockCountController;
+use App\Http\Controllers\Dashboard\EmployeeKpiController;
+use App\Http\Controllers\Dashboard\JobDescriptionController;
+use App\Http\Controllers\Dashboard\SnippePaymentController;
 
 Route::middleware('auth')->prefix('api/dashboard')->group(function () {
     Route::apiResource('suppliers',              SupplierController::class);
     Route::apiResource('customer-groups',        CustomerGroupController::class);
+    Route::apiResource('customer-payments',      CustomerPaymentController::class);
+    Route::get('customer-payments/outstanding',   [CustomerPaymentController::class, 'outstanding']);
+    Route::apiResource('loyalty-points',          LoyaltyPointController::class);
+    Route::get('loyalty-points/top-customers',    [LoyaltyPointController::class, 'topCustomers']);
+    Route::apiResource('stock-counts',            StockCountController::class);
+    Route::put('stock-counts/{stockCount}/items', [StockCountController::class, 'updateItem']);
+    Route::post('stock-counts/{stockCount}/complete', [StockCountController::class, 'complete']);
+    Route::get('stock-counts/by-category',        [StockCountController::class, 'byCategory']);
+    Route::get('stock-counts/by-location',        [StockCountController::class, 'byLocation']);
+    Route::apiResource('employee-kpis',           EmployeeKpiController::class);
+    Route::get('employee-kpis/summary',           [EmployeeKpiController::class, 'summary']);
+    Route::apiResource('job-descriptions',        JobDescriptionController::class);
+
+    // ── Snippe Payment Routes ──
+    Route::post('snippe/pay/mobile',               [SnippePaymentController::class, 'payMobile']);
+    Route::post('snippe/pay/card',                 [SnippePaymentController::class, 'payCard']);
+    Route::post('snippe/pay/qr',                   [SnippePaymentController::class, 'payQr']);
+    Route::post('snippe/checkout',                 [SnippePaymentController::class, 'checkout']);
+    Route::get('snippe/status/{sale}',             [SnippePaymentController::class, 'status']);
+    Route::post('snippe/push/{sale}',              [SnippePaymentController::class, 'pushUssd']);
+    Route::get('snippe/balance',                   [SnippePaymentController::class, 'balance']);
+    Route::get('snippe/payout-fee',                [SnippePaymentController::class, 'payoutFee']);
+    Route::post('snippe/payout/mobile',            [SnippePaymentController::class, 'payoutMobile']);
+    Route::post('snippe/payout/bank',              [SnippePaymentController::class, 'payoutBank']);
     Route::apiResource('customers',              CustomerController::class);
     Route::apiResource('brands',                 BrandController::class);
     Route::apiResource('units',                  UnitController::class);
@@ -585,6 +636,7 @@ Route::middleware('auth')->prefix('api/dashboard')->group(function () {
         return response()->json(array_merge([
             'business_name'    => $u->business_name,
             'business_email'   => $u->email,
+            'business_logo_url'=> $u->business_logo_url,
             'phone'            => $u->phone,
             'address'          => $u->business_address,
             'city'             => $u->business_city,
@@ -635,6 +687,12 @@ Route::middleware('auth')->prefix('api/dashboard')->group(function () {
     // CRM Activities
     Route::get('crm-activities', [CrmActivityController::class, 'index']);
     Route::post('crm-activities', [CrmActivityController::class, 'store']);
+
+    // CRM Activity Types
+    Route::get('crm-activity-types', [CrmActivityTypeController::class, 'index']);
+    Route::post('crm-activity-types', [CrmActivityTypeController::class, 'store']);
+    Route::put('crm-activity-types/{crm_activity_type}', [CrmActivityTypeController::class, 'update']);
+    Route::delete('crm-activity-types/{crm_activity_type}', [CrmActivityTypeController::class, 'destroy']);
 
     // Todo API
     Route::get('todos', [App\Http\Controllers\Dashboard\TodoController::class, 'list']);

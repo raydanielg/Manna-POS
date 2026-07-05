@@ -6,6 +6,14 @@
 @endsection
 
 @section('form-content')
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script>
+const Toast = Swal.mixin({
+    toast: true, position: 'top-end',
+    showConfirmButton: false, timer: 4500, timerProgressBar: true,
+});
+</script>
+
     <form method="POST" action="{{ route('password.update') }}" id="resetPasswordForm">
         @csrf
 
@@ -58,6 +66,15 @@
     </div>
 
     <script>
+        @if($errors->any())
+            @foreach($errors->all() as $err)
+                Toast.fire({ icon: 'error', title: @json($err) });
+            @endforeach
+        @endif
+        @if(session('status'))
+            Toast.fire({ icon: 'success', title: @json(session('status')) });
+        @endif
+
         document.addEventListener('DOMContentLoaded', function() {
             const resetPasswordForm = document.getElementById('resetPasswordForm');
             resetPasswordForm.addEventListener('submit', function(e) {

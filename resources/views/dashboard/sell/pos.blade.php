@@ -136,18 +136,32 @@
 .receipt-overlay.open{display:flex;}
 .receipt-modal{background:#fff;border-radius:20px;width:100%;max-width:380px;max-height:90vh;overflow-y:auto;box-shadow:0 25px 50px rgba(0,0,0,.2);animation:modalPop .3s ease;padding:1.5rem;}
 .receipt-header{text-align:center;border-bottom:2px dashed #e2e8f0;padding-bottom:1rem;margin-bottom:1rem;}
+.receipt-header .r-logo-wrap{margin-bottom:.5rem;}
+.receipt-header .r-logo{max-width:100px;max-height:70px;object-fit:contain;}
 .receipt-header .r-brand{font-size:1.1rem;font-weight:800;color:#0f172a;}
+.receipt-header .r-slogan{font-size:.7rem;color:#64748b;margin-top:.1rem;}
+.receipt-header .r-co-info{font-size:.68rem;color:#64748b;margin-top:.4rem;line-height:1.5;}
 .receipt-header .r-info{font-size:.72rem;color:#94a3b8;margin-top:.15rem;}
+.receipt-meta{font-size:.75rem;margin-bottom:.75rem;border-bottom:1px dashed #e2e8f0;padding-bottom:.5rem;}
+.r-meta-row{display:flex;justify-content:space-between;padding:.1rem 0;}
+.r-meta-row span{color:#64748b;}
+.receipt-customer{font-size:.75rem;margin-bottom:.75rem;border-bottom:1px dashed #e2e8f0;padding-bottom:.5rem;}
+.r-cust-label{font-size:.62rem;color:#94a3b8;text-transform:uppercase;font-weight:700;letter-spacing:.04em;}
+.r-cust-name{font-weight:700;font-size:.82rem;color:#0f172a;margin:.1rem 0;}
+.r-cust-line{font-size:.68rem;color:#64748b;}
 .receipt-items{margin-bottom:1rem;}
-.r-item{display:flex;justify-content:space-between;font-size:.78rem;padding:.2rem 0;}
-.r-item .r-name{color:#475569;}
+.r-item{display:flex;justify-content:space-between;font-size:.78rem;padding:.25rem 0;border-bottom:1px dotted #f1f5f9;}
+.r-item .r-item-main{flex:1;}
+.r-item .r-name{color:#0f172a;font-weight:600;display:block;font-size:.78rem;}
+.r-item .r-details{color:#94a3b8;font-size:.68rem;display:block;margin-top:1px;}
 .r-item .r-qty{color:#94a3b8;}
-.r-item .r-total{font-weight:600;color:#0f172a;}
+.r-item .r-total{font-weight:700;color:#0f172a;text-align:right;white-space:nowrap;}
 .receipt-totals{border-top:2px dashed #e2e8f0;padding-top:.6rem;}
 .rt-row{display:flex;justify-content:space-between;font-size:.78rem;margin-bottom:.15rem;}
 .rt-row.total{font-size:1rem;font-weight:800;color:#0f172a;border-top:1px solid #e2e8f0;padding-top:.4rem;margin-top:.3rem;}
 .receipt-footer{text-align:center;margin-top:1rem;padding-top:1rem;border-top:2px dashed #e2e8f0;}
 .receipt-footer p{font-size:.7rem;color:#94a3b8;}
+.receipt-footer .r-stamp{font-size:.62rem;font-family:monospace;color:#cbd5e1;margin-top:.2rem;}
 .receipt-actions{display:flex;gap:.5rem;margin-top:1rem;flex-wrap:wrap;}
 .receipt-actions button,.receipt-actions a{flex:1;min-width:90px;padding:.5rem;border-radius:8px;font-size:.78rem;font-weight:700;cursor:pointer;border:none;font-family:inherit;transition:all .15s;text-align:center;display:inline-flex;align-items:center;justify-content:center;}
 .receipt-actions .btn-print{background:var(--pos-primary);color:#fff;}
@@ -180,6 +194,18 @@
 @php
 $user = auth()->user();
 $currency = $user->currency ?? 'TZS';
+$businessName = $user->business_name ?? config('app.name','MannaPOS');
+$businessLogo = $user->business_logo_url;
+$businessSlogan = $user->business_slogan ?? '';
+$businessAddress = $user->business_address ?? '';
+$businessBox = $user->business_box ?? '';
+$businessCity = $user->business_city ?? '';
+$businessCountry = $user->business_country ?? 'Tanzania';
+$businessPhone = $user->phone ?? '';
+$businessFax = $user->business_fax ?? '';
+$businessEmail = $user->email ?? '';
+$businessTin = $user->tax_number ?? '';
+$taxRate = floatval($user->tax_percentage ?? 18);
 @endphp
 
 <div class="pos-layout">
@@ -367,6 +393,18 @@ $currency = $user->currency ?? 'TZS';
 <script>
 let products=[], cart={}, customers=[], saleNetwork='mpesa';
 const CURRENCY = '{{ $currency }}';
+const BUSINESS_NAME = @json($businessName);
+const BUSINESS_LOGO = @json($businessLogo);
+const BUSINESS_SLOGAN = @json($businessSlogan);
+const BUSINESS_ADDRESS = @json($businessAddress);
+const BUSINESS_BOX = @json($businessBox);
+const BUSINESS_CITY = @json($businessCity);
+const BUSINESS_COUNTRY = @json($businessCountry);
+const BUSINESS_PHONE = @json($businessPhone);
+const BUSINESS_FAX = @json($businessFax);
+const BUSINESS_EMAIL = @json($businessEmail);
+const BUSINESS_TIN = @json($businessTin);
+const TAX_RATE = {{ $taxRate }};
 
 // ── Init ────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', init);
@@ -727,38 +765,81 @@ function clearCart(){
 
 // ── Receipt ──────────────────────────────────────────
 function showReceipt(data, res, txnRef){
-  const customerName = document.getElementById('posCustomer').options[document.getElementById('posCustomer').selectedIndex]?.text || 'Walk-in Customer';
-  const itemsHtml = data.items.map((item, i) => `
+  const customerSel = document.getElementById('posCustomer');
+  const customerName = customerSel.options[customerSel.selectedIndex]?.text || 'Walk-in Customer';
+  const customerId = customerSel.value || null;
+  const customer = customers.find(c => c.id == customerId) || {};
+
+  const itemsHtml = data.items.map((item, i) => {
+    const itemTotal = (item.unit_price * item.quantity) - (item.discount || 0);
+    const itemVat = TAX_RATE > 0 ? (itemTotal * TAX_RATE / 100) : 0;
+    return `
     <div class="r-item">
-      <span class="r-name">${item.product_name}</span>
-      <span class="r-qty">×${item.quantity}</span>
-      <span class="r-total">${CURRENCY} ${(item.unit_price * item.quantity).toLocaleString('en',{minimumFractionDigits:2})}</span>
-    </div>`).join('');
+      <div class="r-item-main">
+        <span class="r-name">${item.product_name}</span>
+        <span class="r-details">${item.quantity} × ${CURRENCY} ${parseFloat(item.unit_price).toLocaleString('en',{minimumFractionDigits:2})}${item.discount > 0 ? ' − Disc ' + CURRENCY + ' ' + parseFloat(item.discount).toLocaleString('en',{minimumFractionDigits:2}) : ''}</span>
+      </div>
+      <span class="r-total">${CURRENCY} ${itemTotal.toLocaleString('en',{minimumFractionDigits:2})}</span>
+    </div>`;
+  }).join('');
 
   const now = new Date();
   const invoiceNo = res?.reference || 'INV-' + now.getTime().toString().slice(-6);
+  const dd = String(now.getDate()).padStart(2,'0');
+  const mm = String(now.getMonth()+1).padStart(2,'0');
+  const yy = String(now.getFullYear()).slice(-2);
+  const timeStr = now.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+
+  // Build company info lines
+  const coLines = [];
+  if (BUSINESS_ADDRESS) coLines.push(BUSINESS_ADDRESS);
+  if (BUSINESS_BOX) coLines.push('P.O. Box ' + BUSINESS_BOX);
+  if (BUSINESS_CITY) coLines.push(BUSINESS_CITY + (BUSINESS_COUNTRY ? ', ' + BUSINESS_COUNTRY : ''));
+  if (BUSINESS_PHONE) coLines.push('Mobile: ' + BUSINESS_PHONE);
+  if (BUSINESS_FAX) coLines.push('Fax: ' + BUSINESS_FAX);
+  if (BUSINESS_EMAIL) coLines.push('Email: ' + BUSINESS_EMAIL);
+  if (BUSINESS_TIN) coLines.push('TIN: ' + BUSINESS_TIN);
+
+  // Build customer info lines
+  const custLines = [];
+  if (customer.phone) custLines.push('Mobile: ' + customer.phone);
+  if (customer.email) custLines.push('Email: ' + customer.email);
+  if (customer.address) custLines.push(customer.address);
+  if (customer.tin) custLines.push('TIN: ' + customer.tin);
 
   document.getElementById('receiptContent').innerHTML = `
     <div class="receipt-header">
-      <div class="r-brand">{{ config('app.name','MannaPOS') }}</div>
-      <div class="r-info">${now.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})} &middot; ${now.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit'})}</div>
-      <div class="r-info" style="font-size:.68rem;">Invoice: ${invoiceNo}</div>
+      <div class="r-logo-wrap">${BUSINESS_LOGO ? `<img src="${BUSINESS_LOGO}" class="r-logo" alt="Logo">` : ''}</div>
+      <div class="r-brand">${BUSINESS_NAME}</div>
+      ${BUSINESS_SLOGAN ? `<div class="r-slogan">${BUSINESS_SLOGAN}</div>` : ''}
+      <div class="r-co-info">
+        ${coLines.map(l => `<div>${l}</div>`).join('')}
+      </div>
     </div>
-    <div style="margin-bottom:.75rem;font-size:.75rem;color:#64748b;">
-      <div>Customer: <strong>${customerName}</strong></div>
-      ${txnRef ? `<div>Payment Ref: ${txnRef}</div>` : ''}
+    <div class="receipt-meta">
+      <div class="r-meta-row"><span>Invoice:</span><strong>${invoiceNo}</strong></div>
+      <div class="r-meta-row"><span>Date:</span><strong>${dd}/${mm}/${yy}</strong></div>
+      <div class="r-meta-row"><span>Time:</span><strong>${timeStr}</strong></div>
+      ${data.payment_method ? `<div class="r-meta-row"><span>Payment:</span><strong style="text-transform:capitalize;">${data.payment_method.replace(/_/g,' ')}</strong></div>` : ''}
+      ${txnRef ? `<div class="r-meta-row"><span>Ref:</span><strong>${txnRef}</strong></div>` : ''}
+    </div>
+    <div class="receipt-customer">
+      <div class="r-cust-label">Bill to</div>
+      <div class="r-cust-name">${customerName}</div>
+      ${custLines.map(l => `<div class="r-cust-line">${l}</div>`).join('')}
     </div>
     <div class="receipt-items">${itemsHtml}</div>
     <div class="receipt-totals">
       <div class="rt-row"><span>Subtotal</span><span>${CURRENCY} ${data.subtotal.toLocaleString('en',{minimumFractionDigits:2})}</span></div>
       ${data.discount > 0 ? `<div class="rt-row"><span>Discount</span><span>-${CURRENCY} ${data.discount.toLocaleString('en',{minimumFractionDigits:2})}</span></div>` : ''}
+      ${TAX_RATE > 0 ? `<div class="rt-row"><span>VAT (${TAX_RATE}%)</span><span>${CURRENCY} ${(data.total - data.subtotal + data.discount > 0 ? (data.total - data.subtotal + data.discount).toLocaleString('en',{minimumFractionDigits:2}) : '0.00')}</span></div>` : ''}
       <div class="rt-row total"><span>Total</span><span>${CURRENCY} ${data.total.toLocaleString('en',{minimumFractionDigits:2})}</span></div>
       <div class="rt-row"><span>Paid</span><span>${CURRENCY} ${data.paid.toLocaleString('en',{minimumFractionDigits:2})}</span></div>
       <div class="rt-row"><span>Change</span><span>${CURRENCY} ${Math.max(0, data.paid - data.total).toLocaleString('en',{minimumFractionDigits:2})}</span></div>
-      <div class="rt-row" style="font-size:.7rem;color:#94a3b8;"><span>Payment</span><span style="text-transform:capitalize;">${data.payment_method.replace(/_/g,' ')}</span></div>
     </div>
     <div class="receipt-footer">
       <p>Thank you for your business!</p>
+      <p class="r-stamp">Printed: ${dd}/${mm}/${yy} ${timeStr}</p>
     </div>
     <div class="receipt-actions">
       <button class="btn-print" onclick="printReceipt()">🖨 Print</button>
@@ -780,19 +861,35 @@ function printReceipt(){
   const w = window.open('','_blank','width=400,height=600');
   w.document.write(`
     <html><head><title>Receipt</title>
-    <style>body{font-family:monospace;font-size:13px;padding:20px;max-width:350px;margin:0 auto;}
-    .receipt-header{text-align:center;border-bottom:2px dashed #ccc;padding-bottom:10px;margin-bottom:10px;}
-    .r-brand{font-size:18px;font-weight:bold;}
-    .r-info{font-size:11px;color:#666;}
-    .receipt-items{margin-bottom:10px;}
-    .r-item{display:flex;justify-content:space-between;padding:2px 0;font-size:12px;}
-    .r-name{flex:1;}.r-qty{width:40px;text-align:center;color:#666;}.r-total{width:70px;text-align:right;font-weight:bold;}
-    .receipt-totals{border-top:2px dashed #ccc;padding-top:5px;}
-    .rt-row{display:flex;justify-content:space-between;font-size:12px;padding:1px 0;}
-    .rt-row.total{font-size:15px;font-weight:bold;border-top:1px solid #ccc;padding-top:5px;margin-top:3px;}
-    .receipt-footer{text-align:center;margin-top:10px;padding-top:10px;border-top:2px dashed #ccc;}
-    .receipt-footer p{font-size:11px;color:#666;}
-  </style></head><body>${content.replace('receipt-actions','receipt-actions" style="display:none')}</body></html>`);
+    <style>
+    body{font-family:'Inter',monospace;font-size:12px;padding:16px;max-width:320px;margin:0 auto;color:#000;}
+    .receipt-header{text-align:center;border-bottom:2px dashed #000;padding-bottom:8px;margin-bottom:8px;}
+    .r-logo-wrap{text-align:center;margin-bottom:4px;}
+    .r-logo{max-width:100px;max-height:60px;object-fit:contain;}
+    .r-brand{font-size:16px;font-weight:bold;}
+    .r-slogan{font-size:10px;color:#444;margin-top:1px;}
+    .r-co-info{font-size:10px;color:#444;margin-top:4px;line-height:1.4;}
+    .receipt-meta{font-size:11px;margin-bottom:6px;border-bottom:1px dashed #000;padding-bottom:4px;}
+    .r-meta-row{display:flex;justify-content:space-between;padding:1px 0;}
+    .r-meta-row span{color:#444;}
+    .receipt-customer{font-size:11px;margin-bottom:6px;border-bottom:1px dashed #000;padding-bottom:4px;}
+    .r-cust-label{font-size:9px;color:#444;text-transform:uppercase;font-weight:bold;}
+    .r-cust-name{font-weight:bold;font-size:12px;}
+    .r-cust-line{font-size:10px;color:#444;}
+    .receipt-items{margin-bottom:6px;}
+    .r-item{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px dotted #ccc;}
+    .r-item-main{flex:1;}
+    .r-name{font-weight:bold;font-size:11px;display:block;}
+    .r-details{font-size:9px;color:#444;display:block;}
+    .r-total{font-weight:bold;font-size:11px;text-align:right;white-space:nowrap;}
+    .receipt-totals{border-top:2px dashed #000;padding-top:4px;}
+    .rt-row{display:flex;justify-content:space-between;font-size:11px;padding:1px 0;}
+    .rt-row.total{font-size:14px;font-weight:bold;border-top:1px solid #000;padding-top:4px;margin-top:3px;}
+    .receipt-footer{text-align:center;margin-top:8px;padding-top:6px;border-top:2px dashed #000;}
+    .receipt-footer p{font-size:10px;color:#444;margin:2px 0;}
+    .r-stamp{font-size:9px;font-family:monospace;}
+    .receipt-actions{display:none !important;}
+    </style></head><body>${content}</body></html>`);
   w.document.close();
   setTimeout(() => { w.print(); w.close(); }, 300);
 }

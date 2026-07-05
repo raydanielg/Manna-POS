@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Webhook;
 
 use App\Http\Controllers\Controller;
 use App\Models\UserSubscription;
+use App\Models\Sale;
 use App\Services\SnippeService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -38,7 +39,12 @@ class SnippeWebhookController extends Controller
         try {
             match ($type) {
                 'payment.completed' => $this->handlePaymentCompleted($data),
-                'payment.failed' => $this->handlePaymentFailed($data),
+                'payment.failed'    => $this->handlePaymentFailed($data),
+                'payment.voided'    => $this->handlePaymentVoided($data),
+                'payment.expired'   => $this->handlePaymentExpired($data),
+                'payout.completed'  => $this->handlePayoutCompleted($data),
+                'payout.failed'     => $this->handlePayoutFailed($data),
+                'payout.reversed'   => $this->handlePayoutReversed($data),
                 default => Log::info('Snippe unhandled event type', ['type' => $type]),
             };
         } catch (\Throwable $e) {
@@ -55,59 +61,148 @@ class SnippeWebhookController extends Controller
     {
         $metadata = $data['metadata'] ?? [];
         $subscriptionId = $metadata['subscription_id'] ?? null;
+        $saleId = $metadata['sale_id'] ?? null;
 
-        if (!$subscriptionId) {
-            Log::warning('Snippe webhook: no subscription_id in metadata', ['data' => $data]);
-            return;
-        }
+        // ── Subscription payment ──
+        if ($subscriptionId) {
+            $subscription = UserSubscription::find($subscriptionId);
 
-        $subscription = UserSubscription::find($subscriptionId);
+            if (!$subscription) {
+                Log::warning('Snippe webhook: subscription not found', ['id' => $subscriptionId]);
+                return;
+            }
 
-        if (!$subscription) {
-            Log::warning('Snippe webhook: subscription not found', ['id' => $subscriptionId]);
-            return;
-        }
+            if ($subscription->status !== 'pending') {
+                Log::info('Snippe webhook: subscription already processed', [
+                    'id' => $subscriptionId,
+                    'status' => $subscription->status,
+                ]);
+                return;
+            }
 
-        if ($subscription->status !== 'pending') {
-            Log::info('Snippe webhook: subscription already processed', [
-                'id' => $subscriptionId,
-                'status' => $subscription->status,
+            $cycle = $subscription->billing_cycle ?? 'monthly';
+            $days = $cycle === 'yearly' ? 365 : 30;
+
+            $subscription->update([
+                'status' => 'active',
+                'payment_status' => 'completed',
+                'paid_at' => now(),
+                'transaction_ref' => $data['reference'] ?? $data['external_reference'] ?? null,
+                'starts_at' => now(),
+                'expires_at' => now()->addDays($days),
+            ]);
+
+            Log::info('Snippe: subscription activated', [
+                'subscription_id' => $subscriptionId,
+                'user_id' => $subscription->user_id,
             ]);
             return;
         }
 
-        $cycle = $subscription->billing_cycle ?? 'monthly';
-        $days = $cycle === 'yearly' ? 365 : 30;
+        // ── Sale payment ──
+        if ($saleId) {
+            $sale = Sale::find($saleId);
+            if (!$sale) {
+                Log::warning('Snippe webhook: sale not found', ['id' => $saleId]);
+                return;
+            }
 
-        $subscription->update([
-            'status' => 'active',
-            'payment_status' => 'completed',
-            'paid_at' => now(),
-            'transaction_ref' => $data['reference'] ?? $data['external_reference'] ?? null,
-            'starts_at' => now(),
-            'expires_at' => now()->addDays($days),
-        ]);
+            $amount = $data['amount']['value'] ?? 0;
 
-        Log::info('Snippe: subscription activated', [
-            'subscription_id' => $subscriptionId,
-            'user_id' => $subscription->user_id,
-        ]);
+            $sale->update([
+                'paid'           => $sale->paid + $amount,
+                'payment_status' => 'paid',
+                'status'         => 'completed',
+                'snippe_ref'     => $data['reference'] ?? null,
+            ]);
+
+            Log::info('Snippe: sale payment completed', [
+                'sale_id' => $saleId,
+                'amount'  => $amount,
+            ]);
+            return;
+        }
+
+        Log::info('Snippe webhook: no subscription_id or sale_id in metadata', ['data' => $data]);
     }
 
     protected function handlePaymentFailed(array $data): void
     {
         $metadata = $data['metadata'] ?? [];
         $subscriptionId = $metadata['subscription_id'] ?? null;
+        $saleId = $metadata['sale_id'] ?? null;
 
-        if (!$subscriptionId) return;
-
-        $subscription = UserSubscription::find($subscriptionId);
-
-        if ($subscription && $subscription->status === 'pending') {
-            $subscription->update([
-                'payment_status' => 'failed',
-                'notes' => 'Payment failed: ' . ($data['failure_reason'] ?? 'Unknown reason'),
-            ]);
+        if ($subscriptionId) {
+            $subscription = UserSubscription::find($subscriptionId);
+            if ($subscription && $subscription->status === 'pending') {
+                $subscription->update([
+                    'payment_status' => 'failed',
+                    'notes' => 'Payment failed: ' . ($data['failure_reason'] ?? 'Unknown reason'),
+                ]);
+            }
         }
+
+        if ($saleId) {
+            $sale = Sale::find($saleId);
+            if ($sale && $sale->payment_status === 'pending') {
+                $sale->update([
+                    'payment_status' => 'failed',
+                    'notes' => 'Snippe payment failed: ' . ($data['failure_reason'] ?? 'Unknown'),
+                ]);
+            }
+        }
+    }
+
+    protected function handlePaymentVoided(array $data): void
+    {
+        $metadata = $data['metadata'] ?? [];
+        $saleId = $metadata['sale_id'] ?? null;
+
+        if ($saleId) {
+            $sale = Sale::find($saleId);
+            if ($sale && $sale->payment_status === 'pending') {
+                $sale->update(['payment_status' => 'voided']);
+            }
+        }
+
+        Log::info('Snippe: payment voided', ['reference' => $data['reference'] ?? null]);
+    }
+
+    protected function handlePaymentExpired(array $data): void
+    {
+        $metadata = $data['metadata'] ?? [];
+        $saleId = $metadata['sale_id'] ?? null;
+
+        if ($saleId) {
+            $sale = Sale::find($saleId);
+            if ($sale && $sale->payment_status === 'pending') {
+                $sale->update(['payment_status' => 'expired']);
+            }
+        }
+
+        Log::info('Snippe: payment expired', ['reference' => $data['reference'] ?? null]);
+    }
+
+    protected function handlePayoutCompleted(array $data): void
+    {
+        Log::info('Snippe: payout completed', [
+            'reference' => $data['reference'] ?? null,
+            'amount'    => $data['amount']['value'] ?? null,
+        ]);
+    }
+
+    protected function handlePayoutFailed(array $data): void
+    {
+        Log::warning('Snippe: payout failed', [
+            'reference'       => $data['reference'] ?? null,
+            'failure_reason'  => $data['failure_reason'] ?? null,
+        ]);
+    }
+
+    protected function handlePayoutReversed(array $data): void
+    {
+        Log::warning('Snippe: payout reversed', [
+            'reference' => $data['reference'] ?? null,
+        ]);
     }
 }

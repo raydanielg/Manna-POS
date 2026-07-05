@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Storage;
 class ProductApiController extends Controller {
     use UserIdTrait;
     public function index(Request $req) {
-        $q = Product::with(['category','brand','unit'])->where('created_by', $this->userId());
+        $q = Product::with(['category','subcategory','brand','unit'])->where('created_by', $this->userId());
         if ($req->search) $q->where(function($qq) use ($req) { $qq->where('name','like','%'.$req->search.'%')->orWhere('sku','like','%'.$req->search.'%')->orWhere('barcode','like','%'.$req->search.'%'); });
         if ($req->category_id) $q->where('product_category_id',$req->category_id);
         if ($req->status) $q->where('status',$req->status);
@@ -19,6 +19,7 @@ class ProductApiController extends Controller {
         $data = $req->validate([
             'name' => 'required|string|max:191',
             'product_category_id' => 'nullable|exists:product_categories,id',
+            'subcategory_id' => 'nullable|exists:product_categories,id',
             'brand_id' => 'nullable|exists:brands,id',
             'unit_id' => 'nullable|exists:units,id',
             'selling_price' => 'required|numeric|min:0',
@@ -34,16 +35,17 @@ class ProductApiController extends Controller {
         $data['created_by'] = $this->userId();
         if ($req->hasFile('image')) $data['image'] = $req->file('image')->store('products','public');
         $product = Product::create($data);
-        return response()->json($this->productArr($product->load(['category','brand','unit'])), 201);
+        return response()->json($this->productArr($product->load(['category','subcategory','brand','unit'])), 201);
     }
     public function show($id) {
-        return response()->json($this->productArr(Product::with(['category','brand','unit'])->where('created_by', $this->userId())->findOrFail($id)));
+        return response()->json($this->productArr(Product::with(['category','subcategory','brand','unit'])->where('created_by', $this->userId())->findOrFail($id)));
     }
     public function update(Request $req, $id) {
         $p = Product::where('created_by', $this->userId())->findOrFail($id);
         $data = $req->validate([
             'name' => 'required|string|max:191',
             'product_category_id' => 'nullable|exists:product_categories,id',
+            'subcategory_id' => 'nullable|exists:product_categories,id',
             'brand_id' => 'nullable|exists:brands,id',
             'unit_id' => 'nullable|exists:units,id',
             'selling_price' => 'required|numeric|min:0',
@@ -57,7 +59,7 @@ class ProductApiController extends Controller {
         ]);
         if ($req->hasFile('image')) { if ($p->image) Storage::disk('public')->delete($p->image); $data['image'] = $req->file('image')->store('products','public'); }
         $p->update($data);
-        return response()->json($this->productArr($p->fresh(['category','brand','unit'])));
+        return response()->json($this->productArr($p->fresh(['category','subcategory','brand','unit'])));
     }
     public function destroy($id) {
         $p = Product::where('created_by', $this->userId())->findOrFail($id);
@@ -66,8 +68,9 @@ class ProductApiController extends Controller {
         return response()->json(['message'=>'Product deleted']);
     }
     public function formData() {
+        $categories = \App\Models\ProductCategory::select('id','name','parent_id')->orderBy('name')->get();
         return response()->json([
-            'categories' => \App\Models\ProductCategory::select('id','name')->orderBy('name')->get(),
+            'categories' => $categories,
             'brands' => \App\Models\Brand::select('id','name')->orderBy('name')->get(),
             'units' => \App\Models\Unit::select('id','name','short_name')->orderBy('name')->get(),
         ]);
@@ -78,8 +81,9 @@ class ProductApiController extends Controller {
             'selling_price' => $p->selling_price, 'cost_price' => $p->cost_price, 'stock_quantity' => $p->stock_quantity ?? 0,
             'reorder_level' => $p->reorder_level ?? 0, 'description' => $p->description, 'status' => $p->status ?? 'active',
             'image' => $p->image, 'image_url' => $p->image ? asset('storage/'.$p->image) : null,
-            'product_category_id' => $p->product_category_id, 'brand_id' => $p->brand_id, 'unit_id' => $p->unit_id,
+            'product_category_id' => $p->product_category_id, 'subcategory_id' => $p->subcategory_id, 'brand_id' => $p->brand_id, 'unit_id' => $p->unit_id,
             'category' => $p->category ? ['id'=>$p->category->id,'name'=>$p->category->name] : null,
+            'subcategory' => $p->subcategory ? ['id'=>$p->subcategory->id,'name'=>$p->subcategory->name] : null,
             'brand' => $p->brand ? ['id'=>$p->brand->id,'name'=>$p->brand->name] : null,
             'unit' => $p->unit ? ['id'=>$p->unit->id,'name'=>$p->unit->name,'short_name'=>$p->unit->short_name] : null,
         ];

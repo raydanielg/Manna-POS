@@ -6,14 +6,16 @@
 @endsection
 
 @section('form-content')
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script>
+const Toast = Swal.mixin({
+    toast: true, position: 'top-end',
+    showConfirmButton: false, timer: 4500, timerProgressBar: true,
+});
+</script>
+
     <form method="POST" action="{{ route('password.email') }}" id="forgotPasswordForm">
         @csrf
-
-        @if (session('status'))
-            <div class="alert alert-success">
-                {{ session('status') }}
-            </div>
-        @endif
 
         <div class="form-group">
             <label for="email" class="form-label">Email address</label>
@@ -23,7 +25,7 @@
             </div>
             @error('email')
                 <div class="invalid-feedback">
-                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0a9 9 0 0118 0z"/></svg>
                     {{ $message }}
                 </div>
             @enderror
@@ -40,6 +42,15 @@
     </div>
 
     <script>
+        @if($errors->any())
+            @foreach($errors->all() as $err)
+                Toast.fire({ icon: 'error', title: @json($err) });
+            @endforeach
+        @endif
+        @if(session('status'))
+            Toast.fire({ icon: 'success', title: @json(session('status')) });
+        @endif
+
         document.addEventListener('DOMContentLoaded', function() {
             const forgotPasswordForm = document.getElementById('forgotPasswordForm');
             forgotPasswordForm.addEventListener('submit', function(e) {

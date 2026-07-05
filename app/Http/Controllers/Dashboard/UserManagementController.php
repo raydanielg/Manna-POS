@@ -97,6 +97,22 @@ class UserManagementController extends Controller {
         ]);
     }
 
+    public function uploadLogo(Request $req) {
+        $user = auth()->user();
+        $req->validate(["logo" => "required|image|mimes:jpeg,png,jpg,gif,webp|max:2048"]);
+        if ($user->business_logo && Storage::disk('public')->exists('logos/'.$user->business_logo)) {
+            Storage::disk('public')->delete('logos/'.$user->business_logo);
+        }
+        $filename = 'logo_'.$user->id.'_'.time().'.'.$req->logo->extension();
+        $req->logo->storeAs('logos', $filename, 'public');
+        $user->update(['business_logo' => $filename]);
+        return response()->json([
+            "success" => true,
+            "logo_url" => $user->business_logo_url,
+            "message" => "Business logo updated successfully!"
+        ]);
+    }
+
     // --- Staff Management ---
     public function staffIndex() {
         $roles = Role::forCurrentUser($this->currentBusinessId())->get(['id','name','description']);

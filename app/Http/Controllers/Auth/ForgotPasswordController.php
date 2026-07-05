@@ -20,7 +20,7 @@ class ForgotPasswordController extends Controller
     }
 
     /**
-     * Send a reset link to the given user, and also SMS.
+     * Send a reset link to the given user via email + SMS.
      */
     public function sendResetLinkEmail(Request $request)
     {
@@ -33,17 +33,19 @@ class ForgotPasswordController extends Controller
             $token = $broker->createToken($user);
             $resetUrl = url(route('password.reset', ['token' => $token, 'email' => $user->email], false));
 
+            $user->sendPasswordResetNotification($token);
+
             if ($user->phone) {
-                $this->sms->sendPasswordReset($user->phone, $resetUrl);
+                try {
+                    $this->sms->sendPasswordReset($user->phone, $resetUrl);
+                } catch (\Throwable $e) {
+                    \Log::warning('Password reset SMS failed: ' . $e->getMessage());
+                }
             }
+
+            return back()->with('status', __('We have emailed your password reset link!'));
         }
 
-        $response = $broker->sendResetLink(
-            $request->only('email')
-        );
-
-        return $response == Password::RESET_LINK_SENT
-            ? back()->with('status', __($response))
-            : back()->withErrors(['email' => __($response)]);
+        return back()->withErrors(['email' => __('We can\'t find a user with that email address.')]);
     }
 }

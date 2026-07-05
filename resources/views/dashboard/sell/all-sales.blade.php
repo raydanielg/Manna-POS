@@ -1,5 +1,21 @@
 ﻿@extends('layouts.dashboard')
 @section('page_title','Sales')
+@php
+$user = auth()->user();
+$businessName = $user->business_name ?? config('app.name','MannaPOS');
+$businessLogo = $user->business_logo_url;
+$businessSlogan = $user->business_slogan ?? '';
+$businessAddress = $user->business_address ?? '';
+$businessBox = $user->business_box ?? '';
+$businessCity = $user->business_city ?? '';
+$businessCountry = $user->business_country ?? 'Tanzania';
+$businessPhone = $user->phone ?? '';
+$businessFax = $user->business_fax ?? '';
+$businessEmail = $user->email ?? '';
+$businessTin = $user->tax_number ?? '';
+$taxRate = floatval($user->tax_percentage ?? 18);
+$currency = $user->currency ?? 'TZS';
+@endphp
 @section('content')
 <div class="dash-content">
 <div class="page-card">
@@ -129,9 +145,19 @@
       </div>
     </div>
     <div class="modal-body" style="padding:0;" id="receipt-content">
-      <div style="padding:1.5rem;text-align:center;border-bottom:1px dashed #e2e8f0;">
-        <div style="font-size:1.2rem;font-weight:800;color:#0f172a;">{{ config('app.name','MannaPOS') }}</div>
-        <div style="font-size:0.78rem;color:#64748b;margin-top:2px;">Sales Receipt</div>
+      <div style="padding:1.25rem 1.5rem;text-align:center;border-bottom:1px dashed #e2e8f0;">
+        @if($businessLogo)
+        <div style="margin-bottom:0.4rem;"><img src="{{ $businessLogo }}" style="max-width:80px;max-height:55px;object-fit:contain;" alt="Logo"></div>
+        @endif
+        <div style="font-size:1.1rem;font-weight:800;color:#0f172a;">{{ $businessName }}</div>
+        @if($businessSlogan)<div style="font-size:0.68rem;color:#64748b;margin-top:1px;">{{ $businessSlogan }}</div>@endif
+        <div style="font-size:0.68rem;color:#64748b;margin-top:0.35rem;line-height:1.5;">
+          @if($businessAddress)<div>{{ $businessAddress }}</div>@endif
+          @if($businessBox || $businessCity)<div>{{ $businessBox ? 'P.O. Box ' . $businessBox . ' · ' : '' }}{{ $businessCity }}{{ $businessCountry ? ', ' . $businessCountry : '' }}</div>@endif
+          @if($businessPhone || $businessFax)<div>{{ $businessPhone ? 'Mobile: ' . $businessPhone : '' }}{{ $businessPhone && $businessFax ? ' · ' : '' }}{{ $businessFax ? 'Fax: ' . $businessFax : '' }}</div>@endif
+          @if($businessEmail)<div>{{ $businessEmail }}</div>@endif
+          @if($businessTin)<div style="font-weight:600;">TIN: {{ $businessTin }}</div>@endif
+        </div>
       </div>
       <div id="receipt-body" style="padding:1.25rem;">
         <div style="text-align:center;color:#64748b;padding:2rem;">Loading...</div>
@@ -288,44 +314,71 @@ async function viewReceipt(id) {
     document.getElementById('receiptWaLink').href = 'https://wa.me/?text=' + encodeURIComponent('Invoice: ' + s.reference + ' - View: ' + window.location.origin + invUrl);
     document.getElementById('receiptEmailLink').href = 'mailto:?subject=Invoice ' + s.reference + '&body=Please find your invoice here: ' + encodeURIComponent(window.location.origin + invUrl);
 
+    // Customer info
+    const cust = s.customer || {};
+    const custLines = [];
+    if (cust.phone) custLines.push('Mobile: ' + cust.phone);
+    if (cust.email) custLines.push('Email: ' + cust.email);
+    if (cust.address) custLines.push(cust.address);
+    if (cust.tin) custLines.push('TIN: ' + cust.tin);
+
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2,'0');
+    const mm = String(now.getMonth()+1).padStart(2,'0');
+    const yy = String(now.getFullYear()).slice(-2);
+    const timeStr = now.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+
     document.getElementById('receipt-body').innerHTML = `
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;margin-bottom:1rem;font-size:0.8rem;">
-        <div><span style="color:#64748b;">Invoice #</span><br><strong style="font-family:monospace;color:#2563eb;">${s.reference}</strong></div>
-        <div style="text-align:right;"><span style="color:#64748b;">Date</span><br><strong>${s.sale_date}</strong></div>
-        <div><span style="color:#64748b;">Customer</span><br><strong>${s.customer?.name||'Walk-in Customer'}</strong></div>
-        <div style="text-align:right;"><span style="color:#64748b;">Payment</span><br><strong>${payBadge[s.payment_method]||s.payment_method}</strong></div>
+      <div style="font-size:0.78rem;margin-bottom:0.75rem;border-bottom:1px dashed #e2e8f0;padding-bottom:0.5rem;">
+        <div style="display:flex;justify-content:space-between;padding:0.15rem 0;"><span style="color:#64748b;">Invoice #</span><strong style="font-family:monospace;color:#2563eb;">${s.reference}</strong></div>
+        <div style="display:flex;justify-content:space-between;padding:0.15rem 0;"><span style="color:#64748b;">Date</span><strong>${s.sale_date}</strong></div>
+        <div style="display:flex;justify-content:space-between;padding:0.15rem 0;"><span style="color:#64748b;">Payment</span><strong>${payBadge[s.payment_method]||s.payment_method||'—'}</strong></div>
+        <div style="display:flex;justify-content:space-between;padding:0.15rem 0;"><span style="color:#64748b;">Printed</span><strong>${dd}/${mm}/${yy} ${timeStr}</strong></div>
+      </div>
+      <div style="font-size:0.78rem;margin-bottom:0.75rem;border-bottom:1px dashed #e2e8f0;padding-bottom:0.5rem;">
+        <div style="font-size:0.62rem;color:#94a3b8;text-transform:uppercase;font-weight:700;letter-spacing:0.04em;margin-bottom:0.2rem;">Bill to</div>
+        <div style="font-weight:700;font-size:0.85rem;color:#0f172a;">${cust.name||'Walk-in Customer'}</div>
+        ${custLines.map(l => `<div style="font-size:0.68rem;color:#64748b;margin-top:1px;">${l}</div>`).join('')}
       </div>
       <div style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;margin-bottom:1rem;">
-        <table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
+        <table style="width:100%;border-collapse:collapse;font-size:0.78rem;">
           <thead><tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0;">
-            <th style="padding:0.5rem 0.75rem;text-align:left;color:#64748b;font-size:0.72rem;font-weight:700;">ITEM</th>
-            <th style="padding:0.5rem 0.75rem;text-align:right;color:#64748b;font-size:0.72rem;font-weight:700;">QTY</th>
-            <th style="padding:0.5rem 0.75rem;text-align:right;color:#64748b;font-size:0.72rem;font-weight:700;">PRICE</th>
-            <th style="padding:0.5rem 0.75rem;text-align:right;color:#64748b;font-size:0.72rem;font-weight:700;">TOTAL</th>
+            <th style="padding:0.5rem 0.75rem;text-align:left;color:#64748b;font-size:0.68rem;font-weight:700;">ITEM</th>
+            <th style="padding:0.5rem;text-align:center;color:#64748b;font-size:0.68rem;font-weight:700;">QTY</th>
+            <th style="padding:0.5rem 0.75rem;text-align:right;color:#64748b;font-size:0.68rem;font-weight:700;">PRICE</th>
+            <th style="padding:0.5rem 0.75rem;text-align:right;color:#64748b;font-size:0.68rem;font-weight:700;">DISC</th>
+            <th style="padding:0.5rem 0.75rem;text-align:right;color:#64748b;font-size:0.68rem;font-weight:700;">VAT</th>
+            <th style="padding:0.5rem 0.75rem;text-align:right;color:#64748b;font-size:0.68rem;font-weight:700;">TOTAL</th>
           </tr></thead>
           <tbody>
-            ${items.map(i=>`<tr style="border-top:1px solid #f1f5f9;">
+            ${items.map(i => {
+              const itemTotal = parseFloat(i.unit_price||0)*parseFloat(i.quantity||0)-(parseFloat(i.discount)||0);
+              const itemVat = {{ $taxRate }} > 0 ? (itemTotal * {{ $taxRate }} / 100) : 0;
+              return `<tr style="border-top:1px solid #f1f5f9;">
               <td style="padding:0.5rem 0.75rem;font-weight:500;">${i.product?.name||i.product_name||'Unknown'}</td>
-              <td style="padding:0.5rem 0.75rem;text-align:right;color:#64748b;">${i.quantity}</td>
+              <td style="padding:0.5rem;text-align:center;color:#64748b;">${i.quantity}</td>
               <td style="padding:0.5rem 0.75rem;text-align:right;color:#64748b;">${fmt(i.unit_price)}</td>
-              <td style="padding:0.5rem 0.75rem;text-align:right;font-weight:600;">${fmt(parseFloat(i.unit_price)*parseFloat(i.quantity)-(parseFloat(i.discount)||0))}</td>
-            </tr>`).join('')}
+              <td style="padding:0.5rem 0.75rem;text-align:right;color:#64748b;">${fmt(i.discount||0)}</td>
+              <td style="padding:0.5rem 0.75rem;text-align:right;color:#64748b;">${fmt(itemVat)}</td>
+              <td style="padding:0.5rem 0.75rem;text-align:right;font-weight:600;">${fmt(itemTotal)}</td>
+            </tr>`;
+            }).join('')}
           </tbody>
         </table>
       </div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:0.75rem;font-size:0.82rem;">
-        <div style="display:flex;justify-content:space-between;margin-bottom:0.3rem;"><span style="color:#64748b;">Subtotal</span><span>${fmt(s.subtotal||s.total)}</span></div>
+        <div style="display:flex;justify-content:space-between;margin-bottom:0.3rem;"><span style="color:#64748b;">Subtotal</span><span>{{ $currency }} ${fmt(s.subtotal||s.total)}</span></div>
         ${parseFloat(s.discount||0)>0?`<div style="display:flex;justify-content:space-between;margin-bottom:0.3rem;"><span style="color:#64748b;">Discount</span><span style="color:#e03057;">-${fmt(s.discount)}</span></div>`:''}
-        ${parseFloat(s.tax||0)>0?`<div style="display:flex;justify-content:space-between;margin-bottom:0.3rem;"><span style="color:#64748b;">Tax (VAT)</span><span>${fmt(s.tax)}</span></div>`:''}
-        <div style="display:flex;justify-content:space-between;border-top:1px solid #e2e8f0;padding-top:0.5rem;margin-top:0.3rem;font-weight:800;font-size:0.95rem;"><span>Total</span><span style="color:#2563eb;">TSh ${fmt(s.total)}</span></div>
-        <div style="display:flex;justify-content:space-between;margin-top:0.3rem;"><span style="color:#64748b;">Paid</span><span style="color:#10b981;font-weight:600;">TSh ${fmt(s.paid||s.total)}</span></div>
-        ${parseFloat(s.total||0)>parseFloat(s.paid||0)?`<div style="display:flex;justify-content:space-between;margin-top:0.3rem;"><span style="color:#64748b;">Balance Due</span><span style="color:#e03057;font-weight:600;">TSh ${fmt(parseFloat(s.total)-parseFloat(s.paid||0))}</span></div>`:'<div style="margin-top:0.3rem;text-align:center;color:#10b981;font-weight:700;font-size:0.8rem;">✅ PAID IN FULL</div>'}
+        ${parseFloat(s.tax||0)>0?`<div style="display:flex;justify-content:space-between;margin-bottom:0.3rem;"><span style="color:#64748b;">VAT ({{ $taxRate }}%)</span><span>${fmt(s.tax)}</span></div>`:''}
+        <div style="display:flex;justify-content:space-between;border-top:1px solid #e2e8f0;padding-top:0.5rem;margin-top:0.3rem;font-weight:800;font-size:0.95rem;"><span>Total</span><span style="color:#2563eb;">{{ $currency }} ${fmt(s.total)}</span></div>
+        <div style="display:flex;justify-content:space-between;margin-top:0.3rem;"><span style="color:#64748b;">Paid</span><span style="color:#10b981;font-weight:600;">{{ $currency }} ${fmt(s.paid||s.total)}</span></div>
+        ${parseFloat(s.total||0)>parseFloat(s.paid||0)?`<div style="display:flex;justify-content:space-between;margin-top:0.3rem;"><span style="color:#64748b;">Balance Due</span><span style="color:#e03057;font-weight:600;">{{ $currency }} ${fmt(parseFloat(s.total)-parseFloat(s.paid||0))}</span></div>`:'<div style="margin-top:0.3rem;text-align:center;color:#10b981;font-weight:700;font-size:0.8rem;">✅ PAID IN FULL</div>'}
       </div>
       ${s.notes?`<div style="margin-top:0.75rem;padding:0.6rem;background:#fffbeb;border:1px solid #fcd34d;border-radius:6px;font-size:0.78rem;color:#92400e;"><strong>Note:</strong> ${s.notes}</div>`:''}
       <div style="text-align:center;margin-top:1rem;font-size:0.72rem;color:#94a3b8;">
         <div>${statusBadge[s.status]||s.status}</div>
         <div style="margin-top:4px;">Thank you for your business!</div>
-        <div style="font-family:monospace;margin-top:2px;">MannaPOS · ${new Date().toLocaleDateString()}</div>
+        <div style="font-family:monospace;margin-top:2px;font-size:0.65rem;color:#cbd5e1;">Printed: ${dd}/${mm}/${yy} ${timeStr}</div>
       </div>`;
   } catch(e) {
     document.getElementById('receipt-body').innerHTML = '<div style="text-align:center;color:#ef4444;padding:2rem;">Failed to load receipt</div>';

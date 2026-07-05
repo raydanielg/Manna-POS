@@ -157,6 +157,8 @@ return [
     'product_trends' => 'Product Trends',
     'suppliers_report' => 'Suppliers Report',
     'price_comparison' => 'Price Comparison',
+    'customer_report' => 'Customer Report',
+    'staff_performance_report' => 'Staff Performance',
 
     // System
     'calendar_tasks' => 'Calendar & Tasks',

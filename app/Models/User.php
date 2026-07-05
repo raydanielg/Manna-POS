@@ -5,13 +5,14 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
+use App\Notifications\ResetPasswordNotification;
 
 class User extends Authenticatable implements MustVerifyEmail {
     use HasApiTokens, HasFactory, Notifiable;
 
     protected $fillable = [
-        'name','email','password','role','status','phone','avatar',
-        'business_name','business_type','business_address','business_city','business_country','business_region',
+        'name','email','password','role','status','phone','avatar','business_logo',
+        'business_name','business_slogan','business_type','business_address','business_box','business_city','business_country','business_region','business_fax',
         'currency','tax_percentage','tax_number','fiscal_year_start','owner_id','block_reason','blocked_at',
         'pos_settings','setup_completed','email_verified_at','role_id',
         'otp_code','otp_expires_at','activation_token','activation_token_expires_at',
@@ -20,6 +21,11 @@ class User extends Authenticatable implements MustVerifyEmail {
     public function getAvatarUrlAttribute()
     {
         return $this->avatar ? asset('storage/avatars/'.$this->avatar) : null;
+    }
+
+    public function getBusinessLogoUrlAttribute()
+    {
+        return $this->business_logo ? asset('storage/logos/'.$this->business_logo) : asset('logo.png');
     }
 
     protected $hidden = ['password','remember_token'];
@@ -97,5 +103,11 @@ class User extends Authenticatable implements MustVerifyEmail {
     public function businessId(): int
     {
         return $this->owner_id ?? $this->id;
+    }
+
+    public function sendPasswordResetNotification($token): void
+    {
+        $appName = $this->business_name ?? config('app.name', 'MannaPOS');
+        $this->notify(new ResetPasswordNotification($token, $appName));
     }
 }

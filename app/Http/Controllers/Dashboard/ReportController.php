@@ -233,6 +233,122 @@ class ReportController extends Controller
 
     // --- PDF Download Methods ---
 
+    public function customerReport(Request $request)
+    {
+        $bizId = $this->currentBusinessId();
+        $userCurrency = $this->userCurrency();
+        $dates = $this->resolveDates($request);
+        $from = $dates['from']; $to = $dates['to'];
+
+        // Top customers by revenue
+        $topCustomers = Customer::forCurrentUser($bizId)
+            ->selectRaw('customers.id, customers.name, customers.phone, customers.email,
+                COUNT(sales.id) as sales_count,
+                COALESCE(SUM(sales.total), 0) as total_spent,
+                COALESCE(SUM(sales.paid), 0) as total_paid,
+                COALESCE(SUM(sales.total - sales.paid), 0) as outstanding')
+            ->leftJoin('sales', function ($j) use ($from, $to) {
+                $j->on('customers.id', '=', 'sales.customer_id')
+                    ->whereBetween('sales.sale_date', [$from, $to]);
+            })
+            ->groupBy('customers.id', 'customers.name', 'customers.phone', 'customers.email')
+            ->having('sales_count', '>', 0)
+            ->orderByDesc('total_spent')
+            ->take(20)
+            ->get();
+
+        // Customers with outstanding debt
+        $debtors = Customer::forCurrentUser($bizId)
+            ->where('balance', '>', 0)
+            ->orderByDesc('balance')
+            ->take(20)
+            ->get(['id', 'name', 'phone', 'email', 'balance', 'credit_limit']);
+
+        // Summary KPIs
+        $summary = [
+            'total_customers'   => Customer::forCurrentUser($bizId)->count(),
+            'new_customers'     => Customer::forCurrentUser($bizId)->whereBetween('created_at', [$from, $to])->count(),
+            'total_revenue'     => $topCustomers->sum('total_spent'),
+            'total_outstanding' => $debtors->sum('balance'),
+            'debtors_count'     => $debtors->count(),
+        ];
+
+        // Customer group distribution
+        $groupDistribution = Customer::forCurrentUser($bizId)
+            ->selectRaw('customer_groups.name as group_name, COUNT(customers.id) as count')
+            ->leftJoin('customer_groups', 'customers.customer_group_id', '=', 'customer_groups.id')
+            ->groupBy('customer_groups.name')
+            ->get();
+
+        return view('dashboard.reports.customer-report', compact(
+            'topCustomers', 'debtors', 'summary', 'groupDistribution', 'from', 'to', 'userCurrency'
+        ));
+    }
+
+    public function staffPerformanceReport(Request $request)
+    {
+        $bizId = $this->currentBusinessId();
+        $userCurrency = $this->userCurrency();
+        $dates = $this->resolveDates($request);
+        $from = $dates['from']; $to = $dates['to'];
+
+        // Get all staff + owner
+        $staff = \App\Models\User::where(function ($q) use ($bizId) {
+            $q->where('id', $bizId)->orWhere('owner_id', $bizId);
+        })->where('status', 'active')->get(['id', 'name', 'email', 'role']);
+
+        $staffIds = $staff->pluck('id');
+
+        // Per-staff sales aggregates
+        $performance = Sale::forCurrentUser($bizId)
+            ->whereIn('sold_by', $staffIds)
+            ->whereBetween('sale_date', [$from, $to])
+            ->selectRaw('sold_by,
+                COUNT(*) as sales_count,
+                COALESCE(SUM(total), 0) as total_revenue,
+                COALESCE(SUM(paid), 0) as total_collected,
+                COALESCE(SUM(total - paid), 0) as outstanding,
+                COALESCE(SUM(CASE WHEN status = "completed" THEN 1 ELSE 0 END), 0) as completed_sales,
+                COALESCE(SUM(CASE WHEN status = "draft" THEN 1 ELSE 0 END), 0) as draft_sales,
+                COALESCE(SUM(CASE WHEN status = "quotation" THEN 1 ELSE 0 END), 0) as quotations')
+            ->groupBy('sold_by')
+            ->get()
+            ->keyBy('sold_by');
+
+        // Merge with staff data
+        $staffPerformance = $staff->map(function ($s) use ($performance) {
+            $p = $performance->get($s->id);
+            return [
+                'id'              => $s->id,
+                'name'            => $s->name,
+                'email'           => $s->email,
+                'role'            => $s->role,
+                'sales_count'     => $p->sales_count ?? 0,
+                'total_revenue'   => $p->total_revenue ?? 0,
+                'total_collected' => $p->total_collected ?? 0,
+                'outstanding'     => $p->outstanding ?? 0,
+                'completed_sales' => $p->completed_sales ?? 0,
+                'draft_sales'     => $p->draft_sales ?? 0,
+                'quotations'      => $p->quotations ?? 0,
+            ];
+        })->sortByDesc('total_revenue')->values();
+
+        // Summary
+        $summary = [
+            'total_staff'     => $staff->count(),
+            'total_revenue'   => $staffPerformance->sum('total_revenue'),
+            'total_collected' => $staffPerformance->sum('total_collected'),
+            'total_sales'     => $staffPerformance->sum('sales_count'),
+            'avg_per_staff'   => $staff->count() > 0 ? $staffPerformance->sum('total_revenue') / $staff->count() : 0,
+        ];
+
+        return view('dashboard.reports.staff-performance-report', compact(
+            'staffPerformance', 'summary', 'from', 'to', 'userCurrency'
+        ));
+    }
+
+    // --- PDF Download Methods ---
+
     public function salesReportPdf(Request $request)
     {
         $dates = $this->resolveDates($request);
@@ -374,5 +490,98 @@ class ReportController extends Controller
             ->groupBy('product_name')->orderByDesc('total_revenue')->take(20)->get();
         $pdf = Pdf::loadView('dashboard.reports.pdf.product-trends-report-pdf', compact('trends','from','to','userCurrency'));
         return $pdf->download('product-trends-report-'.$from->format('Y-m-d').'.pdf');
+    }
+
+    public function customerReportPdf(Request $request)
+    {
+        $bizId = $this->currentBusinessId();
+        $userCurrency = $this->userCurrency();
+        $dates = $this->resolveDates($request);
+        $from = $dates['from']; $to = $dates['to'];
+
+        $topCustomers = Customer::forCurrentUser($bizId)
+            ->selectRaw('customers.id, customers.name, customers.phone, customers.email,
+                COUNT(sales.id) as sales_count,
+                COALESCE(SUM(sales.total), 0) as total_spent,
+                COALESCE(SUM(sales.paid), 0) as total_paid,
+                COALESCE(SUM(sales.total - sales.paid), 0) as outstanding')
+            ->leftJoin('sales', function ($j) use ($from, $to) {
+                $j->on('customers.id', '=', 'sales.customer_id')
+                    ->whereBetween('sales.sale_date', [$from, $to]);
+            })
+            ->groupBy('customers.id', 'customers.name', 'customers.phone', 'customers.email')
+            ->having('sales_count', '>', 0)
+            ->orderByDesc('total_spent')
+            ->take(20)
+            ->get();
+
+        $debtors = Customer::forCurrentUser($bizId)
+            ->where('balance', '>', 0)
+            ->orderByDesc('balance')
+            ->take(20)
+            ->get(['id', 'name', 'phone', 'email', 'balance', 'credit_limit']);
+
+        $summary = [
+            'total_customers'   => Customer::forCurrentUser($bizId)->count(),
+            'new_customers'     => Customer::forCurrentUser($bizId)->whereBetween('created_at', [$from, $to])->count(),
+            'total_revenue'     => $topCustomers->sum('total_spent'),
+            'total_outstanding' => $debtors->sum('balance'),
+            'debtors_count'     => $debtors->count(),
+        ];
+
+        $pdf = Pdf::loadView('dashboard.reports.pdf.customer-report-pdf', compact(
+            'topCustomers', 'debtors', 'summary', 'from', 'to', 'userCurrency'
+        ));
+        return $pdf->download('customer-report-'.$from->format('Y-m-d').'.pdf');
+    }
+
+    public function staffPerformanceReportPdf(Request $request)
+    {
+        $bizId = $this->currentBusinessId();
+        $userCurrency = $this->userCurrency();
+        $dates = $this->resolveDates($request);
+        $from = $dates['from']; $to = $dates['to'];
+
+        $staff = \App\Models\User::where(function ($q) use ($bizId) {
+            $q->where('id', $bizId)->orWhere('owner_id', $bizId);
+        })->where('status', 'active')->get(['id', 'name', 'email', 'role']);
+
+        $staffIds = $staff->pluck('id');
+
+        $performance = Sale::forCurrentUser($bizId)
+            ->whereIn('sold_by', $staffIds)
+            ->whereBetween('sale_date', [$from, $to])
+            ->selectRaw('sold_by,
+                COUNT(*) as sales_count,
+                COALESCE(SUM(total), 0) as total_revenue,
+                COALESCE(SUM(paid), 0) as total_collected,
+                COALESCE(SUM(total - paid), 0) as outstanding')
+            ->groupBy('sold_by')
+            ->get()
+            ->keyBy('sold_by');
+
+        $staffPerformance = $staff->map(function ($s) use ($performance) {
+            $p = $performance->get($s->id);
+            return [
+                'name'            => $s->name,
+                'role'            => $s->role,
+                'sales_count'     => $p->sales_count ?? 0,
+                'total_revenue'   => $p->total_revenue ?? 0,
+                'total_collected' => $p->total_collected ?? 0,
+                'outstanding'     => $p->outstanding ?? 0,
+            ];
+        })->sortByDesc('total_revenue')->values();
+
+        $summary = [
+            'total_staff'     => $staff->count(),
+            'total_revenue'   => $staffPerformance->sum('total_revenue'),
+            'total_collected' => $staffPerformance->sum('total_collected'),
+            'total_sales'     => $staffPerformance->sum('sales_count'),
+        ];
+
+        $pdf = Pdf::loadView('dashboard.reports.pdf.staff-performance-report-pdf', compact(
+            'staffPerformance', 'summary', 'from', 'to', 'userCurrency'
+        ));
+        return $pdf->download('staff-performance-report-'.$from->format('Y-m-d').'.pdf');
     }
 }
